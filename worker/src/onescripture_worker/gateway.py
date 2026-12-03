@@ -10,6 +10,7 @@ from supabase import Client, create_client
 from .config import WorkerSettings
 from .errors import TransientWorkerError
 from .models import ClaimedJob
+from .private_text import PrivateTextJob, private_text_job_from_row
 
 AUDIO_BUCKET = "scripture-audio"
 
@@ -98,6 +99,50 @@ class SupabaseGateway:
                 f"Unable to record audio job failure: {transition_error}",
             ) from transition_error
         return str(response.data)
+
+    def claim_private_text(self) -> PrivateTextJob | None:
+        try:
+            response = self._client.rpc(
+                "claim_private_text_job", {"p_worker_id": self._worker_id}
+            ).execute()
+        except Exception as error:
+            raise TransientWorkerError(
+                "private_claim_failed", f"Unable to claim a private text job: {error}"
+            ) from error
+        rows: list[dict[str, Any]] = response.data or []
+        return private_text_job_from_row(rows[0]) if rows else None
+
+    def complete_private_text(self, job_id: str, storage_path: str) -> None:
+        self._private_rpc(
+            "complete_private_text_job",
+            {"p_job_id": job_id, "p_worker_id": self._worker_id, "p_storage_path": storage_path},
+        )
+
+    def fail_private_text(self, job_id: str, error_code: str) -> None:
+        self._private_rpc(
+            "fail_private_text_job",
+            {"p_job_id": job_id, "p_worker_id": self._worker_id, "p_error_code": error_code},
+        )
+
+    def sweep_expired_private_text(self) -> int:
+        response = self._private_rpc("take_expired_private_text_jobs", {})
+        paths = [row["storage_path"] for row in response.data or [] if row.get("storage_path")]
+        if paths:
+            try:
+                self._client.storage.from_(AUDIO_BUCKET).remove(paths)
+            except Exception as error:
+                raise TransientWorkerError(
+                    "private_sweep_failed", f"Unable to delete expired audio: {error}"
+                ) from error
+        return len(paths)
+
+    def _private_rpc(self, name: str, params: dict[str, Any]) -> Any:
+        try:
+            return self._client.rpc(name, params).execute()
+        except Exception as error:
+            raise TransientWorkerError(
+                "private_rpc_failed", f"{name} failed: {error}"
+            ) from error
 
     def _job_status(self, job_id: str) -> str | None:
         try:

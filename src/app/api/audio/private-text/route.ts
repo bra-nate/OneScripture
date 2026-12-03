@@ -8,6 +8,7 @@ import {
   MAX_PRIVATE_REQUEST_BYTES,
   parsePrivateTextRequest,
 } from "@/lib/audio/private-text";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -50,29 +51,17 @@ export async function POST(request: NextRequest): Promise<Response> {
       .digest("hex");
     await enforceCanonicalAudioSelectionRateLimit(rateLimitKey);
 
-    const endpoint = process.env.ONESCRIPTURE_PRIVATE_TTS_URL;
-    const token = process.env.ONESCRIPTURE_PRIVATE_TTS_TOKEN;
-    if (!endpoint || !token) return apiError("Paste & Listen is not configured yet.", 503);
-    const response = await fetch(new URL("/synthesize", endpoint), {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(input),
-      cache: "no-store",
-      signal: AbortSignal.timeout(120_000),
-    });
-    if (!response.ok) return apiError("Audio could not be generated. Try again.", 503);
-    const bytes = await response.arrayBuffer();
-    return new Response(bytes, {
-      headers: {
-        "Cache-Control": "private, no-store",
-        "Content-Type": "audio/mpeg",
-        "Content-Length": String(bytes.byteLength),
-        "X-Content-Type-Options": "nosniff",
-      },
-    });
+    // The Kokoro worker on the VPS picks this up from Supabase, like verse jobs.
+    const { data, error } = await createAdminClient()
+      .from("private_text_jobs")
+      .insert({ text: input.text, voice_id: input.voiceId })
+      .select("id")
+      .single();
+    if (error || !data) throw new Error("Unable to queue private text job");
+    return Response.json(
+      { jobId: data.id },
+      { status: 202, headers: { "Cache-Control": "private, no-store" } },
+    );
   } catch (error) {
     if (error instanceof SelectionServiceError && error.code === "rate_limited") {
       return apiError("Too many requests. Try again in a minute.", 429, { "Retry-After": "60" });

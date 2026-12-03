@@ -67,3 +67,9 @@ export async function createSignedAudioUrl(
   }
   return data.signedUrl;
 }
+
+export async function removeAudioObject(storagePath: string): Promise<void> {
+  const supabase = createAdminClient();
+  const { error } = await supabase.storage.from(AUDIO_BUCKET).remove([storagePath]);
+  if (error) throw new Error(`Unable to remove audio object: ${error.message}`);
+}

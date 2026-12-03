@@ -76,17 +76,17 @@ def main(argv: list[str] | None = None) -> int:
     try:
         from .gateway import SupabaseGateway
         from .media import KokoroSynthesizer
+        from .private_text import PrivateTextWorker
         from .service import AudioWorker
 
         log_event("kokoro_model_loading", worker_id=settings.worker_id)
-        worker = AudioWorker(
-            settings,
-            SupabaseGateway(settings),
-            KokoroSynthesizer(),
-        )
+        gateway = SupabaseGateway(settings)
+        synthesizer = KokoroSynthesizer()
+        worker = AudioWorker(settings, gateway, synthesizer)
+        private_worker = PrivateTextWorker(settings, gateway, synthesizer)
         log_event("kokoro_model_ready", worker_id=settings.worker_id)
         if args.once:
-            processed = worker.run_once()
+            processed = private_worker.run_once() or worker.run_once()
             log_event("worker_once_finished", processed=processed)
             return 0
 
@@ -99,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
         signal.signal(signal.SIGINT, request_stop)
         signal.signal(signal.SIGTERM, request_stop)
         log_event("worker_started", worker_id=settings.worker_id, concurrency=1)
-        worker.run_forever(lambda: stopping)
+        worker.run_forever(lambda: stopping, run_first=private_worker.run_once)
         log_event("worker_stopped", worker_id=settings.worker_id)
         return 0
     except WorkerError as error:

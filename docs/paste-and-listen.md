@@ -1,29 +1,44 @@
 # Paste & Listen operation
 
-The `/listen` page accepts up to 2,000 characters of user-supplied text. Its
-`/api/audio/private-text` route rate limits requests, calls the private Kokoro
-service, and returns MP3 bytes with `Cache-Control: private, no-store`.
+The `/listen` page accepts up to 2,000 characters of user-supplied text and
+narrates it through the same Supabase queue that verse audio uses. The website
+never talks to the Kokoro VPS directly, so no extra service, port, proxy or
+Vercel variable is needed.
 
-The private service uses a temporary directory for WAV and MP3 conversion,
-reads the MP3 into memory, and removes both files before responding. It never
-writes the text or audio to Supabase or object storage. The browser holds an
-object URL only while the page is open or until the user clears or changes the
-text. Playback preferences alone are saved in browser local storage.
+## Flow
 
-## Configuration
+1. `POST /api/audio/private-text` validates the text, applies the shared rate
+   limit, and inserts a row into `private_text_jobs` (service role only).
+2. The Kokoro worker on the VPS claims it (`claim_private_text_job`) before
+   any verse job, since a listener is waiting. It narrates the text, uploads
+   `private-text/<job id>.mp3` to the private `scripture-audio` bucket, and
+   completes the job. Completing or failing a job **erases the text** in the
+   same database statement.
+3. The browser polls `GET /api/audio/private-text/<job id>` every 2 seconds
+   (bounded at 120 seconds). When ready, it receives a 60-second signed URL,
+   downloads the MP3 into memory, and plays it from a `blob:` URL.
+4. The browser then calls `DELETE /api/audio/private-text/<job id>`, which
+   removes the MP3 and the job row. It also does this on failure or cancel.
+5. Anything left behind (a closed tab, a failed delete) expires after one
+   hour. The worker sweeps expired jobs every five minutes, deleting both the
+   rows and their MP3s.
 
-1. Set the same random secret of at least 32 characters as
-   `ONESCRIPTURE_PRIVATE_TTS_TOKEN` in `worker/worker.env` and in the Next.js
-   server environment.
-2. Start the service with `docker compose -f worker/compose.yaml up -d private-tts`.
-3. Set `ONESCRIPTURE_PRIVATE_TTS_URL` on the Next.js server to the private
-   service origin. For local Next.js development, use `http://127.0.0.1:8788`.
-   For a remote Next.js deployment, put the service behind an authenticated
-   HTTPS reverse proxy reachable by that server. Keep port 8788 private.
-4. The existing Supabase configuration and audio selection rate limit RPC must
-   be available to the Next.js server.
+## What is stored, and for how long
 
-The feature generates audio anew for each request. Once a request completes,
-there is no server-side copy to resume. Leaving the page or clearing the audio
-releases the browser's copy. Server access logs and any reverse proxy must be
-configured not to record request bodies.
+- **Text:** in `private_text_jobs` only from submission until the worker
+  finishes, typically seconds. It is never logged.
+- **MP3:** in Storage from narration until the browser has downloaded it, or
+  at most about an hour if cleanup fails.
+- **Browser:** an object URL while the page is open. Clearing or changing the
+  text releases it.
+
+## Deploying changes
+
+1. Apply `supabase/migrations/20261203150000_private_text_jobs.sql` to the
+   hosted project.
+2. On the VPS, update the worker: `git pull`, then
+   `docker compose -f worker/compose.yaml up -d --build kokoro-worker`.
+3. Deploy the website.
+
+Until the worker is updated, pasted text queues but is never narrated, and the
+page reports that the narrator is busy after two minutes.

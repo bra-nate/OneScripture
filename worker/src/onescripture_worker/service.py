@@ -88,10 +88,15 @@ class AudioWorker:
             )
         return True
 
-    def run_forever(self, should_stop: Callable[[], bool]) -> None:
+    def run_forever(
+        self,
+        should_stop: Callable[[], bool],
+        run_first: Callable[[], bool] = lambda: False,
+    ) -> None:
+        """Polls for jobs; `run_first` (interactive Paste & Listen) goes before verses."""
         while not should_stop():
             try:
-                processed = self.run_once()
+                processed = run_first() or self.run_once()
             except WorkerError as error:
                 log_event(
                     "worker_poll_failed",
