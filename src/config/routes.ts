@@ -4,6 +4,7 @@ export const routes = {
   home: "/",
   search: "/search",
   browse: "/browse",
+  pasteAndListen: "/listen",
   playlists: {
     index: "/playlist",
     detail: (playlistId: string) => `/playlist/${encodeURIComponent(playlistId)}`,

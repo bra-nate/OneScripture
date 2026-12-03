@@ -1,5 +1,7 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+For the private Paste & Listen audio service, see [docs/paste-and-listen.md](docs/paste-and-listen.md).
+
 ## Getting Started
 
 First, run the development server:

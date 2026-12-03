@@ -24,6 +24,9 @@ export async function Nav() {
         <Link href={routes.browse} className="text-link-target transition-colors hover:text-accent">
           Browse
         </Link>
+        <Link href={routes.pasteAndListen} className="text-link-target transition-colors hover:text-accent">
+          Paste & Listen
+        </Link>
         <Link
           href={routes.topics.index}
           className="text-link-target transition-colors hover:text-accent"

@@ -12,6 +12,7 @@ import { Button, Range, Status } from "@/components/ui";
 
 export interface AudioPlayerProps {
   items: AudioSelectionItem[];
+  kind?: "scripture" | "pasted";
   onCurrentReferenceChange?: (reference: string | null) => void;
   onPreferencesChange: (changes: Partial<PlaybackPreferences>) => void;
   onRefreshItems: () => Promise<AudioSelectionItem[]>;
@@ -22,6 +23,7 @@ export interface AudioPlayerProps {
 
 export function AudioPlayer({
   items,
+  kind = "scripture",
   onCurrentReferenceChange,
   onPreferencesChange,
   onRefreshItems,
@@ -42,7 +44,9 @@ export function AudioPlayer({
   const [audioCache] = useState(() => new VerseAudioCache());
   const [, setCacheVersion] = useState(0);
   const currentItem = playbackItems[currentIndex];
-  const currentSource = currentItem ? audioCache.sourceFor(currentItem) : undefined;
+  const currentSource = currentItem
+    ? kind === "pasted" ? currentItem.url : audioCache.sourceFor(currentItem)
+    : undefined;
   const usesNativeLoop = preferences.mode === "loop" && playbackItems.length === 1;
 
   async function togglePlayback() {
@@ -125,7 +129,7 @@ export function AudioPlayer({
 
   async function refreshItemsIfNeeded(isLoopEdge = false) {
     // Once every verse is held locally, signed URLs are never used again.
-    if (audioCache.hasAll(playbackItems)) return false;
+    if (kind === "pasted" || audioCache.hasAll(playbackItems)) return false;
     if (!shouldRefreshSignedUrls(signedAtRef.current, Date.now(), isLoopEdge)) {
       return false;
     }
@@ -173,12 +177,13 @@ export function AudioPlayer({
   }, [preferences.speed, preferences.volume]);
 
   useEffect(() => {
+    if (kind === "pasted") return;
     const controller = new AbortController();
     void audioCache.download(playbackItems, currentIndex, controller.signal, () =>
       setCacheVersion((version) => version + 1),
     );
     return () => controller.abort();
-  }, [audioCache, playbackItems, currentIndex]);
+  }, [audioCache, playbackItems, currentIndex, kind]);
 
   useEffect(() => () => audioCache.clear(), [audioCache]);
 
@@ -193,7 +198,7 @@ export function AudioPlayer({
         loop={usesNativeLoop}
         onCanPlay={handleCanPlay}
         onEnded={handleEnded}
-        onError={() => setError("This verse audio is temporarily unavailable.")}
+        onError={() => setError("This audio is temporarily unavailable.")}
         onLoadedMetadata={(event) => {
           event.currentTarget.playbackRate = preferences.speed;
           event.currentTarget.volume = preferences.volume;
@@ -210,24 +215,24 @@ export function AudioPlayer({
       <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
         <div>
           <p className="font-sans text-xs font-semibold uppercase tracking-label text-accent">
-            Verse {currentIndex + 1} of {playbackItems.length}
+            {kind === "pasted" ? "Private listening" : `Verse ${currentIndex + 1} of ${playbackItems.length}`}
           </p>
-          <p className="mt-1 font-display text-2xl text-text-primary">{currentItem.reference}</p>
+          <p className="mt-1 font-display text-2xl text-text-primary">{currentItem?.reference}</p>
           <p className="mt-1 font-sans text-xs text-text-muted">
             {formatTime(currentTime)} / {formatTime(duration)}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button aria-label="Previous verse" disabled={currentIndex === 0} onClick={() => moveWithFreshUrls(currentIndex - 1)} size="circle" variant="secondary">
+          {kind === "scripture" && <Button aria-label="Previous verse" disabled={currentIndex === 0} onClick={() => moveWithFreshUrls(currentIndex - 1)} size="circle" variant="secondary">
             <PreviousIcon />
-          </Button>
-          <Button aria-label={isPlaying ? "Pause scripture audio" : "Play scripture audio"} disabled={!currentSource} onClick={togglePlayback} size="circle">
+          </Button>}
+          <Button aria-label={isPlaying ? "Pause audio" : "Play audio"} disabled={!currentSource} onClick={togglePlayback} size="circle">
             {isPlaying ? <PauseIcon /> : <PlayIcon />}
           </Button>
-          <Button aria-label="Next verse" disabled={currentIndex === playbackItems.length - 1} onClick={() => moveWithFreshUrls(currentIndex + 1)} size="circle" variant="secondary">
+          {kind === "scripture" && <Button aria-label="Next verse" disabled={currentIndex === playbackItems.length - 1} onClick={() => moveWithFreshUrls(currentIndex + 1)} size="circle" variant="secondary">
             <NextIcon />
-          </Button>
+          </Button>}
         </div>
       </div>
 

@@ -12,6 +12,22 @@ services:
     cpus: 2
     volumes:
       - kokoro-model-cache:/home/onescripture/.cache/huggingface
+  private-tts:
+    build:
+      context: ..
+      dockerfile: worker/Dockerfile
+    entrypoint: ["python", "-m", "onescripture_worker.private_tts"]
+    env_file:
+      - path: worker.env
+        required: false
+    init: true
+    restart: unless-stopped
+    mem_limit: 5g
+    cpus: 2
+    ports:
+      - "127.0.0.1:8788:8788"
+    volumes:
+      - kokoro-model-cache:/home/onescripture/.cache/huggingface
 
 volumes:
   kokoro-model-cache:
